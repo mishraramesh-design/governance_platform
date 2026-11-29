@@ -38,10 +38,29 @@ async def resolve_public(url):
     origin(url)
     if parsed.fragment or parsed.username or parsed.password:
         raise ValueError('Credentials and fragments are not allowed in navigation URLs.')
-    answers = await asyncio.get_running_loop().getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == 'https' else 80), type=socket.SOCK_STREAM)
-    ips = sorted({item[4][0] for item in answers})
-    if not ips or any(not ipaddress.ip_address(ip).is_global for ip in ips):
-        raise ValueError('Only public target addresses are allowed.')
+    try:
+        ips = [str(ipaddress.ip_address(parsed.hostname))]
+    except ValueError:
+        try:
+            answers = await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(
+                parsed.hostname, parsed.port or (443 if parsed.scheme == 'https' else 80),
+                type=socket.SOCK_STREAM), timeout=10)
+        except (OSError, asyncio.TimeoutError) as exc:
+            raise ValueError('Target hostname could not be resolved by the browser service.') from exc
+        ips = sorted({item[4][0] for item in answers})
+    approved_local = {origin(value.strip()) for value in
+                      os.environ.get('BROWSER_LOCAL_TARGET_ORIGINS', '').split(',') if value.strip()}
+    addresses = [ipaddress.ip_address(ip) for ip in ips]
+    # Explicit local targets are useful for development, but never permit metadata,
+    # multicast or unspecified destinations, even through an approved hostname.
+    forbidden = any(ip.is_link_local or ip.is_multicast or ip.is_unspecified or
+                    (ip.version == 6 and ip.ipv4_mapped and not ip.ipv4_mapped.is_global)
+                    for ip in addresses)
+    if not ips or forbidden or (any(not ip.is_global for ip in addresses) and
+                               origin(url) not in approved_local):
+        raise ValueError('Local target blocked. Add its exact scheme, hostname and port to '
+                         'BROWSER_LOCAL_TARGET_ORIGINS on the browser service. '
+                         'For a Docker host portal use host.docker.internal, not localhost.')
     return ips[0]
 
 
@@ -105,6 +124,8 @@ class BrowserSession:
             self.last_action = {'op': 'initial_navigation', 'ok': True}
         except Exception as exc:
             self.last_action = {'op': 'initial_navigation', 'ok': False, 'error': type(exc).__name__}
+            raise ValueError('Target navigation failed. Check the URL and whether the browser '
+                             'container can reach it. localhost refers to the browser container.') from exc
 
     async def new_page(self, page):
         page.on('dialog', lambda dialog: dialog.dismiss())
@@ -312,6 +333,9 @@ async def open_browser(request: OpenBrowser):
         session = BrowserSession(app.state.playwright, scopes)
         try:
             await session.start(request.url)
+        except ValueError as exc:
+            await session.close()
+            raise HTTPException(400, str(exc)) from None
         except Exception as exc:
             await session.close()
             raise HTTPException(400, f'Browser could not open the target ({type(exc).__name__}).') from None

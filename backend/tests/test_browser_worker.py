@@ -43,8 +43,8 @@ class BrowserWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.pw = await async_playwright().start()
         self.session = worker.BrowserSession(self.pw, {origin(self.url)})
-        # Test-only DNS override scoped to this disposable local fixture. Production rejects it.
-        with patch.object(worker, 'resolve_public', AsyncMock(return_value='127.0.0.1')):
+        # Exercise the real local-target policy against a disposable local portal.
+        with patch.dict('os.environ', {'BROWSER_LOCAL_TARGET_ORIGINS': origin(self.url)}):
             await self.session.start(self.url)
 
     async def asyncTearDown(self):
@@ -115,6 +115,17 @@ class BrowserWorkerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WorkerNetworkValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_exact_local_origin_can_be_approved(self):
+        with patch.dict('os.environ', {'BROWSER_LOCAL_TARGET_ORIGINS': 'http://127.0.0.1:8000'}):
+            self.assertEqual(await worker.resolve_public('http://127.0.0.1:8000/login'), '127.0.0.1')
+            with self.assertRaises(ValueError):
+                await worker.resolve_public('http://127.0.0.1:8001/')
+
+    async def test_metadata_stays_blocked_even_when_listed(self):
+        with patch.dict('os.environ', {'BROWSER_LOCAL_TARGET_ORIGINS': 'http://169.254.169.254:80'}):
+            with self.assertRaises(ValueError):
+                await worker.resolve_public('http://169.254.169.254/')
+
     async def test_private_dns_result_is_rejected(self):
         with self.assertRaises(ValueError):
             await worker.resolve_public('http://127.0.0.1:8000/')

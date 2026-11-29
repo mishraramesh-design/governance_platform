@@ -82,12 +82,16 @@ services:
       - "5021:80"
 
   browser:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     image: mishramesh/governance-ai-studio-browser:main
     pull_policy: always
     restart: unless-stopped
     init: true
     environment:
       BROWSER_WORKER_TOKEN: "REPLACE_WITH_BROWSER_WORKER_TOKEN"
+      # Comma-separated exact local portal origins, e.g. http://host.docker.internal:80
+      BROWSER_LOCAL_TARGET_ORIGINS: ""
     shm_size: 512mb
     mem_limit: 2g
     cpus: 2.0

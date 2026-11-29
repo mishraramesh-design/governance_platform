@@ -10,6 +10,14 @@ Set the same `BROWSER_WORKER_TOKEN` in the backend and browser service. The work
 
 For repository Compose deployments, copy `.env.example` and set `BROWSER_WORKER_TOKEN`. Use a single backend process/replica and a single private worker. The first version deliberately allows one live browser session per worker. Close a session to release it. Adding replicas requires a durable session/worker registry and distributed admission control, which are not implemented here.
 
+### Testing a local portal
+
+Set `BROWSER_LOCAL_TARGET_ORIGINS` on the **browser** service to a comma-separated list of exact origins (scheme, hostname, port). For example, for a portal on the Docker host at port 80, set `BROWSER_LOCAL_TARGET_ORIGINS: "http://host.docker.internal:80"` and enter `http://host.docker.internal/login` in the workspace. Both Compose files include the host-gateway mapping. Recreate the browser service after changing this setting. This setting is for functional browser testing; it does not enable local ZAP scanning.
+
+When running the worker directly on your computer, an example is `http://localhost:4200,http://127.0.0.1:4200`. In Docker, `localhost` means the browser container, not your computer or the VPS. A portal bound only to the host loopback interface may need to listen on an interface reachable from Docker. Hostinger cannot reach a portal running only on your laptop; run the worker locally or provide a reachable test deployment.
+
+Additional API origins must also be included in the workspace's approved origins and, if local, the worker setting above. The setting does not grant access to other ports or hosts. Link-local metadata, multicast and unspecified destinations remain blocked. Navigation failures now reject session creation with a connection explanation rather than leaving an apparently open blank browser session. Close an existing live session if capacity is reached.
+
 ## Workflow
 
 1. Supply the application URL, authorizing owner and approval reference. Confirm this is an authorized isolated test environment.
