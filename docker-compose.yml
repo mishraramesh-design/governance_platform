@@ -83,6 +83,8 @@ services:
       - app
 
   browser:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     build:
       context: .
       dockerfile: Dockerfile.browser
@@ -91,6 +93,7 @@ services:
     init: true
     environment:
       BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:?Set BROWSER_WORKER_TOKEN in .env}
+      BROWSER_LOCAL_TARGET_ORIGINS: ${BROWSER_LOCAL_TARGET_ORIGINS:-}
     shm_size: 512mb
     mem_limit: 2g
     cpus: 2.0
